@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 
 type ProjectData = {
   repositoryUrl: string;
@@ -289,6 +289,104 @@ function SelectionQuestion({
   );
 }
 
+type PreviewDevice = "desktop" | "mobile";
+
+function previewAnswer(
+  value: string | string[],
+  options: QuestionOption[],
+  details: string,
+  fallback: string,
+) {
+  if (details.trim()) return details.trim();
+  return labelsFor(value, options).join("・") || fallback;
+}
+
+function LiveLpPreview({
+  data,
+  mood,
+  device,
+  onDeviceChange,
+}: {
+  data: ProjectData;
+  mood: (typeof moods)[number];
+  device: PreviewDevice;
+  onDeviceChange: (device: PreviewDevice) => void;
+}) {
+  const offering = previewAnswer(data.offeringType, offeringOptions, data.offering, "あなたの商品・サービス");
+  const audience = previewAnswer(data.audienceTypes, audienceOptions, data.audience, "届けたいお客さま");
+  const problem = previewAnswer(data.problemTypes, problemOptions, data.problems, "魅力がうまく伝わらない");
+  const benefit = previewAnswer(data.benefitTypes, benefitOptions, data.benefits, "選ぶ理由が、ひと目で伝わる");
+  const proof = previewAnswer(data.proofTypes, proofOptions, data.proof, "実績やお客さまの声をここに追加できます");
+  const offer = previewAnswer(data.offerTypes, offerOptions, data.offer, "最初の一歩を踏み出しやすい案内を用意します");
+  const cta = previewAnswer(data.ctaType, ctaOptions, data.ctaLabel, "詳しく見る");
+  const brand = data.brandName.trim() || data.projectName.trim() || "YOUR BRAND";
+  const filled = [
+    answerText(data.offeringType, offeringOptions, data.offering),
+    answerText(data.audienceTypes, audienceOptions, data.audience),
+    answerText(data.problemTypes, problemOptions, data.problems),
+    answerText(data.benefitTypes, benefitOptions, data.benefits),
+    answerText(data.ctaType, ctaOptions, data.ctaLabel),
+  ].filter(Boolean).length;
+  const previewStyle = {
+    "--preview-ink": mood.colors[0],
+    "--preview-bg": mood.colors[1],
+    "--preview-accent": mood.colors[2],
+  } as CSSProperties;
+
+  return (
+    <aside className="live-preview" aria-label="入力内容から作られるLP初稿">
+      <div className="live-preview-head">
+        <div>
+          <span className="preview-live-dot" />
+          <strong>LP初稿プレビュー</strong>
+          <small>{filled}/5項目を反映</small>
+        </div>
+        <div className="device-switch" role="group" aria-label="プレビュー幅">
+          <button type="button" className={device === "desktop" ? "selected" : ""} onClick={() => onDeviceChange("desktop")} aria-pressed={device === "desktop"}>PC</button>
+          <button type="button" className={device === "mobile" ? "selected" : ""} onClick={() => onDeviceChange("mobile")} aria-pressed={device === "mobile"}>スマホ</button>
+        </div>
+      </div>
+
+      <div className={`preview-viewport ${device}`}>
+        <article className="preview-page" style={previewStyle}>
+          <header className="preview-site-head">
+            <b>{brand}</b>
+            <span>{cta}</span>
+          </header>
+          <section className="preview-hero">
+            <p className="preview-eyebrow">FOR {audience}</p>
+            <h2>{benefit}<br /><em>{offering}</em>で。</h2>
+            <p>「{problem}」を解決し、次の行動につながるLPの初稿です。</p>
+            <span className="preview-cta">{cta}<b>→</b></span>
+            <div className="preview-hero-shape" aria-hidden="true"><i /><i /><i /></div>
+          </section>
+          <section className="preview-problem">
+            <small>PROBLEM</small>
+            <h3>こんなことで、<br />困っていませんか？</h3>
+            <p>{problem}</p>
+          </section>
+          <section className="preview-benefits">
+            {["伝わる構成", benefit, "行動しやすい導線"].map((item, index) => (
+              <div key={`${item}-${index}`}><span>0{index + 1}</span><strong>{item}</strong></div>
+            ))}
+          </section>
+          <section className="preview-proof">
+            <small>TRUST</small>
+            <h3>安心して選べる根拠</h3>
+            <p>{proof}</p>
+          </section>
+          <section className="preview-closing">
+            <small>OFFER</small>
+            <h3>{offer}</h3>
+            <span className="preview-cta light">{cta}<b>→</b></span>
+          </section>
+        </article>
+      </div>
+      <p className="preview-note">入力や選択を変えると、その場で初稿へ反映されます。</p>
+    </aside>
+  );
+}
+
 function normalize(value: string) {
   return value.trim() || "未指定（制作時に合理的な仮説を置き、要確認として明示）";
 }
@@ -399,14 +497,16 @@ function buildFiles(data: ProjectData) {
   const notes = answerText(data.noteTypes, noteOptions, data.notes);
   const slug = slugify(data.projectName);
   const generatedAt = new Date().toISOString();
+  const repositoryUrl = data.repositoryUrl.trim();
+  const destinationLabel = repositoryUrl || "共有フォルダ内でローカル制作";
   const project = {
-    schemaVersion: "1.0",
+    schemaVersion: "2.0",
     generatedBy: "LPmaker",
     generatedAt,
     project: {
       name: normalize(data.projectName),
       slug,
-      repositoryUrl: normalize(data.repositoryUrl),
+      repositoryUrl: repositoryUrl || null,
       entryPoint: "index.html",
       brand: normalize(data.brandName),
       offering: normalize(offering),
@@ -425,12 +525,19 @@ function buildFiles(data: ProjectData) {
       lpType: { id: lpType.id, name: lpType.title, recommendedSections: lpType.structure },
       mood: { id: mood.id, name: mood.title, description: mood.direction, colors: mood.colors },
     },
+    delivery: {
+      mode: repositoryUrl ? "repository-static-site" : "local-static-site",
+      previewCommand: "python -m http.server 8000",
+      previewUrl: "http://localhost:8000/index.html",
+      publishRequested: Boolean(repositoryUrl),
+      qualityChecks: ["desktop", "mobile", "images", "text-overflow", "cta", "links"],
+    },
   };
 
   const brief = `# ${normalize(data.projectName)} — LP制作ブリーフ
 
 ## このLPの目的
-- 制作先リポジトリ: ${normalize(data.repositoryUrl)}
+- 制作先: ${destinationLabel}
 - 公開エントリーポイント: index.html
 - 提供内容: ${normalize(offering)}
 - 想定ユーザー: ${normalize(audience)}
@@ -471,14 +578,15 @@ ${normalize(notes)}
   const agents = `# AGENTS.md
 
 ## Mission
-このフォルダの情報を一次情報として、project.json に記載された個別リポジトリへ公開可能なランディングページを実装する。
+このフォルダの情報を一次情報として、共有フォルダ内に公開可能なランディングページを実装し、まずローカルで確認できる状態にする。
 
 ## Repository workflow
-- project.json の repositoryUrl を制作先として使う。
-- リポジトリが手元にない場合はcloneし、既に開かれている場合は現在のリポジトリを確認して使う。
-- リポジトリ直下の index.html を公開入口にする。
+- project.json の repositoryUrl がある場合だけ、そのリポジトリを公開先として使う。
+- repositoryUrl がない場合は、この共有フォルダ内で制作を完了する。公開先がなくても作業を止めない。
+- 制作フォルダ直下の index.html を公開入口にする。
 - CSS・JavaScript・画像は相対パスで参照し、静的ホスティングで表示できる構成にする。
-- 完成後は変更をcommitし、指定リポジトリへpushする。
+- 完成後はローカルサーバーを起動し、PC・スマホ、画像、CTA、リンクを確認する。
+- repositoryUrl がある場合だけcommit・pushする。
 
 ## Source of truth
 1. project.json — 機械可読な確定情報
@@ -550,11 +658,11 @@ ${mood.colors.join(" / ")}
 LPmakerから書き出されたLP制作プロジェクトです。
 
 ## 制作先
-- リポジトリ: ${normalize(data.repositoryUrl)}
+- 制作場所: ${destinationLabel}
 - 公開入口: index.html
 
 ## Codexへの依頼文
-「このフォルダの AGENTS.md と project.json を先に読んでください。project.json の repositoryUrl にある個別リポジトリへ、BRIEF.md に沿ったLPを実装してください。入口はリポジトリ直下の index.html にし、必要な画像は assets/IMAGE_BRIEF.md を参照して生成・配置してください。最後に表示とCTAを確認し、commit・pushしてください。」
+「このフォルダの AGENTS.md と project.json を先に読んでください。BRIEF.md に沿ったLPを共有フォルダ内へ実装し、ローカルプレビューを起動してください。必要な画像は assets/IMAGE_BRIEF.md を参照してください。project.json に repositoryUrl がある場合だけ、確認後にcommit・pushしてください。」
 
 ## フォルダ構成
 - project.json: 確定情報と制作方針
@@ -585,22 +693,26 @@ export default function Home() {
   const [saved, setSaved] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   const [instructionCopied, setInstructionCopied] = useState(false);
+  const [previewDevice, setPreviewDevice] = useState<PreviewDevice>("desktop");
 
   useEffect(() => {
-    const stored = window.localStorage.getItem("lpmaker-draft-v1");
-    if (stored) {
-      try {
-        setData({ ...initialData, ...JSON.parse(stored) });
-        setHasDraft(true);
-      } catch {
-        window.localStorage.removeItem("lpmaker-draft-v1");
+    const hydrateDraft = window.setTimeout(() => {
+      const stored = window.localStorage.getItem("lpmaker-draft-v2");
+      if (stored) {
+        try {
+          setData({ ...initialData, ...JSON.parse(stored) });
+          setHasDraft(true);
+        } catch {
+          window.localStorage.removeItem("lpmaker-draft-v2");
+        }
       }
-    }
+    }, 0);
+    return () => window.clearTimeout(hydrateDraft);
   }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      window.localStorage.setItem("lpmaker-draft-v1", JSON.stringify(data));
+      window.localStorage.setItem("lpmaker-draft-v2", JSON.stringify(data));
       setSaved(true);
       window.setTimeout(() => setSaved(false), 1200);
     }, 350);
@@ -609,7 +721,6 @@ export default function Home() {
 
   const required = useMemo(
     () => [
-      ["個別リポジトリURL", data.repositoryUrl],
       ["プロジェクト名", data.projectName],
       ["商品・サービス", answerText(data.offeringType, offeringOptions, data.offering)],
       ["想定ユーザー", answerText(data.audienceTypes, audienceOptions, data.audience)],
@@ -652,11 +763,11 @@ export default function Home() {
     setStep(0);
     setDownloaded(false);
     setHasDraft(false);
-    window.localStorage.removeItem("lpmaker-draft-v1");
+    window.localStorage.removeItem("lpmaker-draft-v2");
   }
 
   async function copyCodexInstruction() {
-    const instruction = "このフォルダの AGENTS.md と project.json を先に読んでください。project.json の repositoryUrl にある個別リポジトリへ、BRIEF.md に沿ったLPを実装してください。入口はリポジトリ直下の index.html にし、必要な画像は assets/IMAGE_BRIEF.md を参照して生成・配置してください。最後に表示とCTAを確認し、commit・pushしてください。";
+    const instruction = "このフォルダの AGENTS.md と project.json を先に読んでください。BRIEF.md に沿ったLPを共有フォルダ内へ実装し、ローカルプレビューを起動してください。必要な画像は assets/IMAGE_BRIEF.md を参照してください。project.json に repositoryUrl がある場合だけ、確認後にcommit・pushしてください。";
     await navigator.clipboard.writeText(instruction);
     setInstructionCopied(true);
     window.setTimeout(() => setInstructionCopied(false), 1800);
@@ -670,17 +781,17 @@ export default function Home() {
             <span className="brand-mark">L</span>
             <span>LPmaker</span>
           </a>
-          <span className="guide-header-note">LP制作の設計図をつくるツール</span>
+          <span className="guide-header-note">入力しながらLP初稿が見えるツール</span>
         </header>
 
         <section className="guide-hero">
           <div className="guide-hero-copy">
             <span className="kicker">はじめる前に、全体像をつかむ</span>
-            <h1>入力からLP完成まで、<br />迷わず進めます。</h1>
-            <p>LPmakerでつくるのは、Codexが迷わず制作できる「設計図」です。質問に答えてZIPを書き出し、Codexへ渡すと、LPの実装と共有まで進められます。</p>
+            <h1>答えた瞬間から、<br />LPが見えてきます。</h1>
+            <p>5つの基本情報を選ぶだけで、その場にLP初稿を表示。完成イメージを確認してから、Codexへ渡して本番品質のHTMLへ仕上げます。</p>
             <div className="guide-actions">
               <button className="guide-start" type="button" onClick={() => setShowGuide(false)}>
-                {hasDraft ? "保存中の設計図をひらく" : "設計図づくりをはじめる"}<span>→</span>
+                {hasDraft ? "保存中のLP初稿をひらく" : "LP初稿をつくってみる"}<span>→</span>
               </button>
               <a href="#workflow">流れをくわしく見る</a>
             </div>
@@ -689,7 +800,7 @@ export default function Home() {
             <div className="guide-tool-card guide-tool-maker">
               <span>STEP 1—3</span>
               <strong>LPmaker</strong>
-              <small>質問に答えて<br />設計図をつくる</small>
+              <small>質問に答えて<br />初稿をすぐ見る</small>
             </div>
             <div className="guide-file" aria-hidden="true"><i /><i /><b>ZIP</b></div>
             <div className="guide-tool-card guide-tool-codex">
@@ -710,30 +821,30 @@ export default function Home() {
               <span className="kicker">WORKFLOW</span>
               <h2 id="workflow-title">完成までの、5つのステップ。</h2>
             </div>
-            <p>LPmakerで設計図を整えたあと、Codexへ渡して制作します。ここまで分かれば、あとは画面の案内どおりに進むだけです。</p>
+            <p>まずLPmaker内で初稿を確認し、納得してからCodexへ渡します。GitHubの準備は、公開したくなった時点で大丈夫です。</p>
           </div>
 
           <ol className="workflow-map">
             <li>
               <span className="workflow-number">01</span>
               <div className="workflow-icon repo-icon" aria-hidden="true"><i /><i /><i /></div>
-              <small>準備</small>
-              <h3>空のリポジトリを用意</h3>
-              <p>LPの保存先になるGitHubリポジトリを1つ作り、URLをコピーします。</p>
+              <small>LPmaker</small>
+              <h3>5つの質問に答える</h3>
+              <p>商品、相手、悩み、変化、CTAを選びます。GitHubは必要ありません。</p>
             </li>
             <li>
               <span className="workflow-number">02</span>
               <div className="workflow-icon choice-icon" aria-hidden="true"><i>✓</i><i>✓</i><i /></div>
               <small>LPmaker</small>
-              <h3>質問に答える</h3>
-              <p>掲載情報、LPの型、雰囲気を選びます。文章での補足は必要なところだけ。</p>
+              <h3>LP初稿をすぐ見る</h3>
+              <p>入力内容がその場でLPへ反映。PCとスマホの見え方を確認できます。</p>
             </li>
             <li>
               <span className="workflow-number">03</span>
               <div className="workflow-icon zip-icon" aria-hidden="true">ZIP<span>↓</span></div>
               <small>LPmaker</small>
-              <h3>設計図を書き出す</h3>
-              <p>入力内容と制作ルールをまとめたZIPを、端末へダウンロードします。</p>
+              <h3>型と雰囲気を整える</h3>
+              <p>構成とデザイン方向を選び、完成イメージを調整します。</p>
             </li>
             <li>
               <span className="workflow-number">04</span>
@@ -746,26 +857,26 @@ export default function Home() {
               <span className="workflow-number">05</span>
               <div className="workflow-icon publish-icon" aria-hidden="true"><i /><i /><b>✓</b></div>
               <small>完成</small>
-              <h3>LPを確認・共有する</h3>
-              <p>Codexが実装してリポジトリへ保存。表示を確認したら共有できます。</p>
+              <h3>確認してから公開する</h3>
+              <p>Codexがローカルで実装。確認後、希望する場合だけリポジトリへ公開します。</p>
             </li>
           </ol>
         </section>
 
         <section className="github-guide" aria-labelledby="github-guide-title">
           <div className="github-guide-copy">
-            <span className="kicker">BEFORE YOU START</span>
-            <h2 id="github-guide-title">GitHubって、なに？</h2>
-            <p><strong>LPのファイルをインターネット上に保管する場所</strong>です。今回は、CodexがつくったLPを保存する「専用の保管箱」として使います。プログラミングの知識は必要ありません。</p>
+            <span className="kicker">PUBLISH WHEN READY</span>
+            <h2 id="github-guide-title">公開先は、あとで決められます。</h2>
+            <p><strong>最初はGitHubなしで大丈夫です。</strong>Codexが作ったLPをローカルで確認し、共有したくなった時だけ公開用リポジトリを用意できます。</p>
             <div className="github-links">
               <a href="https://github.com/signup" target="_blank" rel="noreferrer">初めての方：無料アカウントを作る <span>↗</span></a>
               <a href="https://github.com/new" target="_blank" rel="noreferrer">アカウントがある方：空の保管箱を作る <span>↗</span></a>
             </div>
           </div>
-          <ol className="github-mini-flow" aria-label="GitHubで準備する3ステップ">
-            <li><span>1</span><div><strong>アカウントを作る</strong><small>メールアドレスで無料登録</small></div></li>
-            <li><span>2</span><div><strong>New repositoryを選ぶ</strong><small>LP専用の空の保管箱を作成</small></div></li>
-            <li><span>3</span><div><strong>URLをコピーする</strong><small>LPmakerの入力欄へ貼り付け</small></div></li>
+          <ol className="github-mini-flow" aria-label="LPを公開する3ステップ">
+            <li><span>1</span><div><strong>まずローカルで完成</strong><small>表示と内容を確認</small></div></li>
+            <li><span>2</span><div><strong>公開先を用意</strong><small>必要な場合だけGitHubを利用</small></div></li>
+            <li><span>3</span><div><strong>Codexへ公開を依頼</strong><small>確認済みLPを安全に共有</small></div></li>
           </ol>
         </section>
 
@@ -779,9 +890,9 @@ export default function Home() {
         </section>
 
         <section className="guide-final-cta">
-          <span>準備するものは、LPの情報と空のリポジトリURLだけ。</span>
+          <span>準備するものは、紹介したい商品・サービスの情報だけ。</span>
           <button className="guide-start" type="button" onClick={() => { setShowGuide(false); window.scrollTo({ top: 0 }); }}>
-            {hasDraft ? "保存中の設計図をひらく" : "設計図づくりをはじめる"}<span>→</span>
+            {hasDraft ? "保存中のLP初稿をひらく" : "LP初稿をつくってみる"}<span>→</span>
           </button>
         </section>
       </main>
@@ -840,19 +951,21 @@ export default function Home() {
 
         <div className="content-wrap">
           {step === 0 && (
-            <div className="stage">
+            <div className="stage intake-stage">
               <div className="stage-heading">
-                <span className="kicker">まず、素材を集める</span>
-                <h1>近い答えを、<br />選んでください。</h1>
-                <p>先にこのLP専用の空リポジトリを用意し、そのURLを登録します。その後は選択肢から選ぶだけで、Codexが読み取れる設計図に整います。</p>
+                <span className="kicker">入力しながら、完成を先に見る</span>
+                <h1>近い答えを選ぶと、<br />LP初稿が変わります。</h1>
+                <p>まずは5つの基本情報だけで大丈夫です。右側のプレビューへすぐ反映され、完成イメージを見ながら内容を足していけます。</p>
               </div>
 
+              <div className="intake-workspace">
+                <div className="intake-form-column">
               <section className="repo-setup" aria-labelledby="repo-setup-title">
-                <div className="repo-setup-number">準備</div>
+                <div className="repo-setup-number">任意</div>
                 <div className="repo-setup-copy">
-                  <span className="review-label">BEFORE INPUT</span>
-                  <h2 id="repo-setup-title">このLP専用のリポジトリを先に用意します。</h2>
-                  <p>GitHubなどで空のリポジトリを1つ作り、取得したURLを貼り付けてください。CodexはこのURLを制作先として使い、リポジトリ直下の index.html を公開入口にします。</p>
+                  <span className="review-label">PUBLISH LATER</span>
+                  <h2 id="repo-setup-title">公開先は、決まっていなくても大丈夫です。</h2>
+                  <p>まずローカルでLPを完成・確認できます。最初からGitHubへ公開したい場合だけ、リポジトリURLを入力してください。</p>
                   <details className="github-inline-help">
                     <summary>GitHub・リポジトリってなに？ <span>＋</span></summary>
                     <div>
@@ -861,12 +974,7 @@ export default function Home() {
                       <a href="https://github.com/new" target="_blank" rel="noreferrer">空のリポジトリを作る ↗</a>
                     </div>
                   </details>
-                  <ol>
-                    <li>新しい空のリポジトリを作る</li>
-                    <li>リポジトリのURLをコピーする</li>
-                    <li>下の入力欄へ貼り付ける</li>
-                  </ol>
-                  <label>個別リポジトリURL <em>必須</em><small>例：GitHubリポジトリのHTTPS URL</small>
+                  <label>個別リポジトリURL <span className="optional-label">任意</span><small>公開先が決まっている場合だけ入力します。</small>
                     <input value={data.repositoryUrl} onChange={(e) => update("repositoryUrl", e.target.value)} placeholder="https://github.com/ユーザー名/lp-project.git" inputMode="url" />
                   </label>
                 </div>
@@ -945,6 +1053,10 @@ export default function Home() {
                   </label>
                 </div>
               </div>
+                </div>
+
+                <LiveLpPreview data={data} mood={mood} device={previewDevice} onDeviceChange={setPreviewDevice} />
+              </div>
             </div>
           )}
 
@@ -1021,7 +1133,7 @@ export default function Home() {
                   <h2>{data.projectName || "名称未入力のプロジェクト"}</h2>
                   <p>{offeringAnswer || "商品・サービスがまだ選択されていません。"}</p>
                   <dl>
-                    <div><dt>制作先</dt><dd>{data.repositoryUrl || "未入力"}</dd></div>
+                    <div><dt>制作先</dt><dd>{data.repositoryUrl || "まずローカルで制作・確認"}</dd></div>
                     <div><dt>想定ユーザー</dt><dd>{audienceAnswer || "未選択"}</dd></div>
                     <div><dt>ゴール</dt><dd>{goalAnswer || "未選択"}</dd></div>
                     <div><dt>CTA</dt><dd>{ctaAnswer || "未選択"}</dd></div>
@@ -1032,6 +1144,10 @@ export default function Home() {
                   <div><small>LPの型</small><h3>{type.title}</h3><p>{type.structure.join(" → ")}</p></div>
                   <div><small>雰囲気</small><h3>{mood.title}</h3><div className="mini-swatches">{mood.colors.map((color) => <i key={color} style={{ background: color }} />)}</div></div>
                 </div>
+              </div>
+
+              <div className="review-preview">
+                <LiveLpPreview data={data} mood={mood} device={previewDevice} onDeviceChange={setPreviewDevice} />
               </div>
 
               <div className={`export-panel ${required.length > 0 ? "has-errors" : ""}`}>
@@ -1054,15 +1170,15 @@ export default function Home() {
                 <div className="after-export-heading">
                   <span className="review-label">AFTER EXPORT</span>
                   <h2 id="after-export-title">ZIPができたら、次はこの3ステップです。</h2>
-                  <p>ZIPの中には、個別リポジトリのURLとCodexがLPを制作するために必要な情報がひとまとめになっています。</p>
+                  <p>ZIPには、CodexがLPを制作してローカルプレビューを開くための情報がひとまとめになっています。公開先は未設定でも進められます。</p>
                 </div>
                 <ol className="after-export-steps">
                   <li><span>1</span><div><strong>ZIPを展開する</strong><p>ダウンロードしたZIPを右クリックし、「すべて展開」を選びます。ZIPのままではなく、展開後のフォルダを使います。</p></div></li>
-                  <li><span>2</span><div><strong>設計図をCodexで開く</strong><p>展開したフォルダをCodexで開きます。制作先リポジトリのURLは project.json に保存済みです。</p></div></li>
-                  <li><span>3</span><div><strong>index.htmlの制作を依頼</strong><p>下の依頼文を送ると、Codexが個別リポジトリへLPを実装し、commit・pushまで進めます。</p></div></li>
+                  <li><span>2</span><div><strong>設計図をCodexで開く</strong><p>展開したフォルダをCodexで開きます。GitHubの準備は不要です。</p></div></li>
+                  <li><span>3</span><div><strong>LP制作とプレビューを依頼</strong><p>下の依頼文を送ると、Codexがフォルダ内へLPを実装し、ローカル表示まで確認します。</p></div></li>
                 </ol>
                 <div className="codex-instruction">
-                  <p>このフォルダの AGENTS.md と project.json を先に読んでください。project.json の repositoryUrl にある個別リポジトリへ、BRIEF.md に沿ったLPを実装してください。入口はリポジトリ直下の index.html にし、必要な画像は assets/IMAGE_BRIEF.md を参照して生成・配置してください。最後に表示とCTAを確認し、commit・pushしてください。</p>
+                  <p>このフォルダの AGENTS.md と project.json を先に読んでください。BRIEF.md に沿ったLPを共有フォルダ内へ実装し、ローカルプレビューを起動してください。必要な画像は assets/IMAGE_BRIEF.md を参照してください。repositoryUrl がある場合だけ、確認後にcommit・pushしてください。</p>
                   <button type="button" onClick={copyCodexInstruction}>{instructionCopied ? "コピーしました" : "依頼文をコピー"}</button>
                 </div>
               </section>
